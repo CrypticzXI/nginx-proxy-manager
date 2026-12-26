@@ -2,6 +2,7 @@ import batchflow from "batchflow";
 import dnsPlugins from "../certbot/dns-plugins.json" with { type: "json" };
 import { certbot as logger } from "../logger.js";
 import errs from "./error.js";
+import { isWindows } from "./paths.js";
 import utils from "./utils.js";
 
 /**
@@ -27,6 +28,24 @@ const installPlugin = async (pluginKey) => {
 	let env = Object.assign({}, process.env, { SETUPTOOLS_USE_DISTUTILS: "local" });
 	if (typeof plugin.env === "object") {
 		env = Object.assign(env, plugin.env);
+	}
+
+	if (isWindows) {
+		// There is no venv to activate. The bundled Python is read-only for the service, so
+		// packages go into the user site directory (PYTHONUSERBASE, set by the service).
+		const packages = [
+			...plugin.dependencies.split(/\s+/).filter(Boolean),
+			`${plugin.package_name}${plugin.version}`,
+		];
+		const result = await utils.execFile(
+			"python",
+			["-m", "pip", "install", "--user", "--no-cache-dir", ...packages],
+			{
+				env,
+			},
+		);
+		logger.complete(`Installed ${pluginKey}`);
+		return result;
 	}
 
 	const quotedDeps = plugin.dependencies.trim()

@@ -2,6 +2,7 @@ import express from "express";
 import fs from "node:fs";
 import internalProxyHost from "../../internal/proxy-host.js";
 import jwtdecode from "../../lib/express/jwt-decode.js";
+import { localPath } from "../../lib/paths.js";
 import apiValidator from "../../lib/validator/api.js";
 import validator from "../../lib/validator/index.js";
 import { debug, express as logger } from "../../logger.js";
@@ -248,7 +249,7 @@ router
 
 			const hostId = Number.parseInt(data.host_id, 10);
 			const logType = data.type === "error" ? "error" : "access";
-			const logFile = `/data/logs/proxy-host-${hostId}_${logType}.log`;
+			const logFile = localPath(`/data/logs/proxy-host-${hostId}_${logType}.log`);
 
 			// Check access permission
 			await res.locals.access.can("proxy_hosts:get", hostId);

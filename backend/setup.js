@@ -1,4 +1,5 @@
 import { installPlugins } from "./lib/certbot.js";
+import { isWindows } from "./lib/paths.js";
 import utils from "./lib/utils.js";
 import { setup as logger } from "./logger.js";
 import authModel from "./models/auth.js";
@@ -132,6 +133,11 @@ const setupCertbotPlugins = async () => {
  * @returns {Promise}
  */
 const setupLogrotation = () => {
+	if (isWindows) {
+		// There is no logrotate; the Windows service rotates the logs itself
+		return;
+	}
+
 	const intervalTimeout = 1000 * 60 * 60 * 24 * 2; // 2 days
 
 	const runLogrotate = async () => {

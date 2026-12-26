@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import signale from "signale";
 import { isDebugMode } from "./lib/config.js";
+import { localPath } from "./lib/paths.js";
 
 const opts = {
 	logLevel: "info",
@@ -12,7 +13,7 @@ const opts = {
 // are left console-only since they carry no diagnostic value worth persisting.
 const PERSISTED_METHODS = ["info", "warn", "error", "debug", "success", "fatal", "complete"];
 
-const LOG_FILE = "/data/logs/backend.log";
+const LOG_FILE = localPath("/data/logs/backend.log");
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI colour codes before writing to disk
 const ANSI_PATTERN = /\x1b\[[0-9;]*m/g;
 

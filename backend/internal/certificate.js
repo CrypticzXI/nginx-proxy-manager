@@ -11,6 +11,7 @@ import { installPlugin } from "../lib/certbot.js";
 import { useLetsencryptServer, useLetsencryptStaging } from "../lib/config.js";
 import error from "../lib/error.js";
 import { getFirstDnsSubjectAltName, getSubjectCommonName } from "../lib/helpers.js";
+import { certbotArgs, certbotCommand, localPath } from "../lib/paths.js";
 import utils from "../lib/utils.js";
 import { debug, ssl as logger } from "../logger.js";
 import certificateModel from "../models/certificate.js";
@@ -20,10 +21,9 @@ import internalAuditLog from "./audit-log.js";
 import internalHost from "./host.js";
 import internalNginx from "./nginx.js";
 
-const letsencryptConfig = "/etc/letsencrypt.ini";
-const certbotCommand = "certbot";
-const certbotLogsDir = "/data/logs";
-const certbotWorkDir = "/tmp/letsencrypt-lib";
+const letsencryptConfig = localPath("/etc/letsencrypt.ini");
+const certbotLogsDir = localPath("/data/logs");
+const certbotWorkDir = localPath("/tmp/letsencrypt-lib");
 
 // Certbot output lines that say nothing about why a request failed
 const certbotNoise = [
@@ -167,7 +167,7 @@ const certbotFailureMessage = (stderr, dnsProvider, secrets) => {
  */
 const runCertbot = async (args, opts, dnsProvider, credentials) => {
 	try {
-		return await utils.execFile(certbotCommand, args, opts);
+		return await utils.execFile(certbotCommand, [...certbotArgs, ...args], opts);
 	} catch (err) {
 		if (err instanceof error.CommandError) {
 			const secrets = credentialValues(credentials);
@@ -518,7 +518,7 @@ const internalCertificate = {
 				.map((fn) => fs.realpathSync(path.join(zipDirectory, fn)));
 
 			const downloadName = `npm-${data.id}-${Date.now()}.zip`;
-			const opName = `/tmp/${downloadName}`;
+			const opName = localPath(`/tmp/${downloadName}`);
 
 			await internalCertificate.zipFiles(certFiles, opName);
 			debug(logger, "zip completed : ", opName);
@@ -629,9 +629,9 @@ const internalCertificate = {
 	removeLetsEncryptFiles: (certificateId) => {
 		const paths = [
 			internalCertificate.getLiveCertPath(certificateId),
-			`/etc/letsencrypt/archive/npm-${certificateId}`,
-			`/etc/letsencrypt/renewal/npm-${certificateId}.conf`,
-			`/etc/letsencrypt/credentials/credentials-${certificateId}`,
+			localPath(`/etc/letsencrypt/archive/npm-${certificateId}`),
+			localPath(`/etc/letsencrypt/renewal/npm-${certificateId}.conf`),
+			localPath(`/etc/letsencrypt/credentials/credentials-${certificateId}`),
 		];
 		const failed = [];
 		for (const p of paths) {
@@ -710,7 +710,7 @@ const internalCertificate = {
 	writeCustomCert: async (certificate) => {
 		logger.info("Writing Custom Certificate:", certificate);
 
-		const dir = `/data/custom_ssl/npm-${certificate.id}`;
+		const dir = localPath(`/data/custom_ssl/npm-${certificate.id}`);
 
 		return new Promise((resolve, reject) => {
 			if (certificate.provider === "letsencrypt") {
@@ -1118,8 +1118,8 @@ const internalCertificate = {
 			`Requesting LetsEncrypt certificates via ${dnsPlugin.name} for Cert #${certificate.id}: ${certificate.domain_names.join(", ")}`,
 		);
 
-		const credentialsLocation = `/etc/letsencrypt/credentials/credentials-${certificate.id}`;
-		fs.mkdirSync("/etc/letsencrypt/credentials", { recursive: true });
+		const credentialsLocation = localPath(`/etc/letsencrypt/credentials/credentials-${certificate.id}`);
+		fs.mkdirSync(localPath("/etc/letsencrypt/credentials"), { recursive: true });
 		fs.writeFileSync(credentialsLocation, certificate.meta.dns_provider_credentials, { mode: 0o600 });
 
 		// Whether the plugin has a --<name>-credentials argument
@@ -1333,10 +1333,10 @@ const internalCertificate = {
 		// the model directly to get at it.
 		const row = await certificateModel.query().where("id", certificate.id).first();
 		const credentials = row?.meta?.dns_provider_credentials;
-		const credentialsLocation = `/etc/letsencrypt/credentials/credentials-${certificate.id}`;
+		const credentialsLocation = localPath(`/etc/letsencrypt/credentials/credentials-${certificate.id}`);
 
 		if (credentials) {
-			fs.mkdirSync("/etc/letsencrypt/credentials", { recursive: true });
+			fs.mkdirSync(localPath("/etc/letsencrypt/credentials"), { recursive: true });
 			fs.writeFileSync(credentialsLocation, credentials, { mode: 0o600 });
 		} else {
 			// Nothing stored to write. A certificate issued under the previous behaviour may
@@ -1419,7 +1419,7 @@ const internalCertificate = {
 
 		try {
 			const result = await runCertbot(args, adds.opts);
-			await utils.exec(`rm -f '/etc/letsencrypt/credentials/credentials-${certificate.id}' || true`);
+			fs.rmSync(localPath(`/etc/letsencrypt/credentials/credentials-${certificate.id}`), { force: true });
 			logger.info(result);
 			return result;
 		} catch (err) {
@@ -1497,7 +1497,7 @@ const internalCertificate = {
 		await access.can("certificates:list");
 
 		// Create a test challenge file
-		const testChallengeDir = "/data/letsencrypt-acme-challenge/.well-known/acme-challenge";
+		const testChallengeDir = localPath("/data/letsencrypt-acme-challenge/.well-known/acme-challenge");
 		const testChallengeFile = `${testChallengeDir}/test-challenge`;
 		fs.mkdirSync(testChallengeDir, { recursive: true });
 		fs.writeFileSync(testChallengeFile, "Success", { encoding: "utf8" });
@@ -1625,7 +1625,7 @@ const internalCertificate = {
 		const opts = {};
 		if (certificate_id && dns_provider === "route53") {
 			opts.env = process.env;
-			opts.env.AWS_CONFIG_FILE = `/etc/letsencrypt/credentials/credentials-${certificate_id}`;
+			opts.env.AWS_CONFIG_FILE = localPath(`/etc/letsencrypt/credentials/credentials-${certificate_id}`);
 		}
 
 		if (dns_provider === "duckdns") {
@@ -1636,7 +1636,7 @@ const internalCertificate = {
 	},
 
 	getLiveCertPath: (certificateId) => {
-		return `/etc/letsencrypt/live/npm-${certificateId}`;
+		return localPath(`/etc/letsencrypt/live/npm-${certificateId}`);
 	},
 };
 

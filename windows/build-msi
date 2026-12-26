@@ -1,0 +1,114 @@
+#!/bin/bash
+# Builds the Windows installer on Linux. See windows/README.md.
+set -euo pipefail
+
+NGINX_VERSION=1.30.9
+NGINX_SHA256=db2abd0f1a9fcee92a07ecaeb929a721fe40efe1171ea8cecb3317297791559a
+NODE_VERSION=24.24.0
+NODE_SHA256=97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc
+PYTHON_VERSION=3.13.17
+PYTHON_SHA256=dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5
+OPENSSL_PACKAGE=openssl-3.5.10-hcddeb53_0
+OPENSSL_SHA256=9573f874b2873e225e42fff83afa3c37dadab6d4cdf7b511385dbcaef3248d61
+VCRUNTIME_PACKAGE=vc14_runtime-14.44.35211-hb23f87c_46
+VCRUNTIME_SHA256=b30991eb5d5142bb97f062f9d56b737f4b0d024b0623c5ae117ca985943ba0ef
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(dirname "$HERE")"
+BUILD="$HERE/build"
+CACHE="$BUILD/cache"
+VERSION="$(cat "$REPO/.version")"
+ICON="$REPO/frontend/public/images/favicon/favicon.ico"
+
+for tool in curl mcs msiinfo node python3 unzip wixl wixl-heat yarn zstd; do
+	command -v "$tool" >/dev/null || { echo "Missing tool: $tool (see windows/README.md)" >&2; exit 1; }
+done
+if [ ! -f "$REPO/frontend/dist/index.html" ]; then
+	echo "frontend/dist is missing: build the frontend first" >&2
+	exit 1
+fi
+
+# fetch <url> <sha256> <file>
+fetch() {
+	if ! echo "$2  $CACHE/$3" | sha256sum --check --status 2>/dev/null; then
+		echo "Downloading $1"
+		curl -fsSL -o "$CACHE/$3" "$1"
+		echo "$2  $CACHE/$3" | sha256sum --check --quiet
+	fi
+}
+
+# conda packages are a zip with a .tar.zst inside
+unpack_conda() {
+	mkdir -p "$2"
+	unzip -qp "$CACHE/$1.conda" "pkg-$1.tar.zst" | zstd -dcq | tar -x -C "$2"
+}
+
+# Every build gets fresh directories
+mkdir -p "$CACHE"
+WORK="$(mktemp -d "$BUILD/work.XXXXXX")"
+STAGE="$WORK/stage"
+UNPACK="$WORK/unpack"
+mkdir -p "$UNPACK/python" "$STAGE"/{app,nginx,node,openssl,python}
+
+fetch "https://github.com/nginx/nginx/releases/download/release-$NGINX_VERSION/nginx-$NGINX_VERSION.zip" "$NGINX_SHA256" nginx.zip
+fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-win-x64.zip" "$NODE_SHA256" node.zip
+fetch "https://api.nuget.org/v3-flatcontainer/python/$PYTHON_VERSION/python.$PYTHON_VERSION.nupkg" "$PYTHON_SHA256" python.zip
+fetch "https://conda.anaconda.org/conda-forge/win-64/$OPENSSL_PACKAGE.conda" "$OPENSSL_SHA256" "$OPENSSL_PACKAGE.conda"
+fetch "https://conda.anaconda.org/conda-forge/win-64/$VCRUNTIME_PACKAGE.conda" "$VCRUNTIME_SHA256" "$VCRUNTIME_PACKAGE.conda"
+
+echo "Unpacking nginx, Node.js, OpenSSL and Python"
+unzip -qj "$CACHE/nginx.zip" "nginx-$NGINX_VERSION/nginx.exe" "nginx-$NGINX_VERSION/docs/*" -d "$STAGE/nginx"
+unzip -qj "$CACHE/node.zip" "node-v$NODE_VERSION-win-x64/node.exe" "node-v$NODE_VERSION-win-x64/LICENSE" -d "$STAGE/node"
+unpack_conda "$OPENSSL_PACKAGE" "$UNPACK/openssl"
+unpack_conda "$VCRUNTIME_PACKAGE" "$UNPACK/vcruntime"
+cp "$UNPACK"/openssl/Library/bin/{openssl.exe,libcrypto-3-x64.dll,libssl-3-x64.dll} "$STAGE/openssl/"
+find "$UNPACK/vcruntime" -name 'vcruntime140*.dll' -exec cp {} "$STAGE/openssl/" \;
+cp "$HERE/openssl.cnf" "$STAGE/openssl/"
+unzip -q "$CACHE/python.zip" 'tools/*' -d "$UNPACK/python"
+# Without the parts that are only for development
+tar -c -C "$UNPACK/python/tools" \
+	--exclude=./include --exclude=./libs --exclude=./Scripts --exclude=./Lib/test --exclude=./Lib/idlelib \
+	--exclude=./Lib/tkinter --exclude=./Lib/turtledemo --exclude=./Lib/ensurepip --exclude=./Lib/site-packages . |
+	tar -x -C "$STAGE/python"
+python3 -m pip install --quiet --disable-pip-version-check --no-deps --no-compile --only-binary=:all: --require-hashes \
+	--platform win_amd64 --python-version "${PYTHON_VERSION%.*}" --implementation cp \
+	--target "$UNPACK/site-packages" -r "$HERE/certbot-requirements.txt"
+# bin has launchers for the machine this was built on
+mkdir -p "$STAGE/python/Lib/site-packages"
+tar -c -C "$UNPACK/site-packages" --exclude=./bin . | tar -x -C "$STAGE/python/Lib/site-packages"
+
+echo "Collecting the app"
+mkdir -p "$UNPACK/modules" "$STAGE/app/backend/node_modules" "$STAGE/app/rootfs/etc" "$STAGE/app/rootfs/var" "$STAGE/app/windows"
+tar -c -C "$REPO/backend" --exclude=./node_modules --exclude=./test --exclude=./config . | tar -x -C "$STAGE/app/backend"
+cp "$REPO"/backend/{package.json,yarn.lock} "$UNPACK/modules/"
+(cd "$UNPACK/modules" && yarn install --silent --production --frozen-lockfile --ignore-scripts --ignore-engines)
+(cd "$UNPACK/modules/node_modules/sqlite3" && ../.bin/prebuild-install -r napi --platform win32 --arch x64)
+# Without documentation, sources and the native modules for other platforms
+(cd "$UNPACK/modules/node_modules" && find . -type f \
+	! -name '*.md' ! -name '*.map' ! -name '*.ts' ! -name '*.mts' ! -name '*.cts' \
+	! -path './.bin/*' ! -path './better-sqlite3/deps/*' ! -path './better-sqlite3/src/*' \
+	! -path './sqlite3/deps/*' ! -path './sqlite3/src/*' \
+	\( ! -path '*/prebuilds/*' -o -path '*win32-x64*' \) -print0 | tar -c --null -T -) |
+	tar -x -C "$STAGE/app/backend/node_modules"
+cp -r "$REPO/frontend/dist" "$STAGE/app/frontend"
+cp -r "$REPO/docker/rootfs/etc/nginx" "$REPO/docker/rootfs/etc/letsencrypt.ini" "$STAGE/app/rootfs/etc/"
+cp -r "$REPO/docker/rootfs/var/www" "$STAGE/app/rootfs/var/"
+cp "$HERE"/{supervisor.js,prepare.js,logs.js,package.json,run-certbot.py,settings.env} "$STAGE/app/windows/"
+sed -n 's/^certbot==\([^ ]*\).*/\1/p' "$HERE/certbot-requirements.txt" >"$STAGE/app/certbot-version.txt"
+cp "$REPO/LICENSE" "$STAGE/"
+
+echo "Compiling the service and the tray icon"
+mcs -target:exe -platform:x64 -win32icon:"$ICON" -r:System.ServiceProcess.dll \
+	-out:"$STAGE/npm-service.exe" "$HERE/src/Service.cs"
+mcs -target:winexe -platform:x64 -win32icon:"$ICON" \
+	-r:System.ServiceProcess.dll,System.Windows.Forms.dll,System.Drawing.dll \
+	-out:"$STAGE/npm-tray.exe" "$HERE/src/Tray.cs"
+
+echo "Building the MSI"
+MSI="$BUILD/nginx-proxy-manager-$VERSION-x64.msi"
+find "$STAGE" -type f ! -path "$STAGE/npm-*.exe" | LC_ALL=C sort |
+	wixl-heat --prefix "$STAGE/" --component-group AppFiles --var var.Source --directory-ref INSTALLDIR --win64 >"$WORK/files.wxs"
+wixl --arch x64 -D Win64=yes -D Version="$VERSION" -D Source="$STAGE" -D Icon="$ICON" -o "$MSI" "$HERE/installer.wxs" "$WORK/files.wxs"
+msiinfo suminfo "$MSI" >/dev/null
+echo "Staged files are in $STAGE"
+echo "Built $MSI"

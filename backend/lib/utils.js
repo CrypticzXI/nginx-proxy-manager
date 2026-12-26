@@ -1,9 +1,11 @@
 import { exec as nodeExec, execFile as nodeExecFile } from "node:child_process";
+import fs from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Liquid } from "liquidjs";
 import _ from "lodash";
 import errs from "./error.js";
+import { isWindows, localiseConfig, root } from "./paths.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -39,7 +41,8 @@ const execFile = (cmd, args, options) => {
 			if (err && typeof err === "object") {
 				reject(new errs.CommandError(stderr, 1, err));
 			} else {
-				resolve(stdout.trim());
+				const output = isWindows ? stdout.replace(/\r\n/g, "\n") : stdout;
+				resolve(output.trim());
 			}
 		});
 	});
@@ -84,9 +87,24 @@ const omitRows = (omissions) => {
  * @returns {Object} Liquid render engine
  */
 const getRenderEngine = () => {
-	const renderEngine = new Liquid({
-		root: `${__dirname}/../templates/`,
-	});
+	const templateDir = `${__dirname}/../templates/`;
+	const options = { root: templateDir };
+
+	if (root) {
+		// Point the partials at this install's paths. Only the template text is
+		// rewritten, never the values rendered into it.
+		options.templates = {};
+		for (const file of fs.readdirSync(templateDir)) {
+			options.templates[file] = localiseConfig(fs.readFileSync(`${templateDir}${file}`, { encoding: "utf8" }));
+		}
+	}
+
+	const renderEngine = new Liquid(options);
+
+	if (root) {
+		const parseAndRender = renderEngine.parseAndRender.bind(renderEngine);
+		renderEngine.parseAndRender = (template, ...args) => parseAndRender(localiseConfig(template), ...args);
+	}
 
 	/**
 	 * nginxAccessRule expects the object given to have 2 properties:

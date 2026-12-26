@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Nginx Proxy Manager" Language="1033" Version="$(var.Version)"
+           Manufacturer="Nginx Proxy Manager" UpgradeCode="8E0B5B0C-6E0F-4C0B-9A57-2B1C6B1B7D53">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="Nginx Proxy Manager $(var.Version)" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Nginx Proxy Manager is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://nginxproxymanager.com" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Nginx Proxy Manager" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="ServiceComponent" Guid="5B6A7B0E-6C1B-4E3C-8C3D-0A8E5D0D6A11" Win64="yes">
+        <File Id="ServiceExe" Source="$(var.Source)/npm-service.exe" KeyPath="yes" />
+        <ServiceInstall Id="ServiceInstall" Name="NginxProxyManager" DisplayName="Nginx Proxy Manager"
+                        Description="Runs nginx and the Nginx Proxy Manager admin interface."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"
+                        Account="NT SERVICE\NginxProxyManager" />
+        <ServiceControl Id="ServiceControl" Name="NginxProxyManager" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+      <Component Id="TrayComponent" Guid="C0B7C9B4-7C0A-4E43-9F0F-5D1F6B0E2C22" Win64="yes">
+        <File Id="TrayExe" Source="$(var.Source)/npm-tray.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="NginxProxyManager"
+                       Type="string" Value="&quot;[#TrayExe]&quot;" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="ShortcutComponent" Guid="F1D3A0C6-3B52-4C0E-8B7A-9E6C1D7A4B33" Win64="yes">
+        <Shortcut Id="StartMenuShortcut" Name="Nginx Proxy Manager" Target="[INSTALLDIR]npm-tray.exe" Arguments="--open"
+                  Icon="AppIcon" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKLM" Key="Software\Nginx Proxy Manager" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="Nginx Proxy Manager" Level="1">
+      <ComponentRef Id="ServiceComponent" />
+      <ComponentRef Id="TrayComponent" />
+      <ComponentRef Id="ShortcutComponent" />
+      <ComponentGroupRef Id="AppFiles" />
+    </Feature>
+
+    <CustomAction Id="Configure" FileKey="ServiceExe" ExeCommand="--configure" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="Unconfigure" FileKey="ServiceExe" ExeCommand="--unconfigure" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StartTray" FileKey="TrayExe" ExeCommand="--open" Execute="immediate" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Configure" After="InstallServices">NOT (REMOVE="ALL")</Custom>
+      <Custom Action="Unconfigure" After="StopServices">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="StartTray" After="InstallFinalize">NOT Installed AND UILevel &gt; 2</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
