@@ -121,7 +121,6 @@ namespace NginxProxyManager
 
         protected override void OnStop()
         {
-            RequestAdditionalTime(20000);
             supervisor.Stop();
         }
 
