@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProxyAgent } from "proxy-agent";
 import errs from "../lib/error.js";
+import { localPath } from "../lib/paths.js";
 import utils from "../lib/utils.js";
 import { ipRanges as logger } from "../logger.js";
 import internalNginx from "./nginx.js";
@@ -133,7 +134,7 @@ const internalIpRanges = {
 		const renderEngine = utils.getRenderEngine();
 		return new Promise((resolve, reject) => {
 			let template = null;
-			const filename = "/etc/nginx/conf.d/include/ip_ranges.conf";
+			const filename = localPath("/etc/nginx/conf.d/include/ip_ranges.conf");
 			try {
 				template = fs.readFileSync(`${__dirname}/../templates/ip_ranges.conf`, { encoding: "utf8" });
 			} catch (err) {

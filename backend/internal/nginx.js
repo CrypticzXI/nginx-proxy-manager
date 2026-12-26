@@ -4,7 +4,13 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import _ from "lodash";
 import errs from "../lib/error.js";
-import { assertAccessListRenderable, assertHostRenderable, isTokenSafe, unsafeValueError } from "../lib/nginx-values.js";
+import {
+	assertAccessListRenderable,
+	assertHostRenderable,
+	isTokenSafe,
+	unsafeValueError,
+} from "../lib/nginx-values.js";
+import { localPath, nginxArgs, nginxCommand } from "../lib/paths.js";
 import utils from "../lib/utils.js";
 import { debug, nginx as logger } from "../logger.js";
 import accessListModel from "../models/access_list.js";
@@ -130,7 +136,7 @@ const internalNginx = {
 	 */
 	test: () => {
 		debug(logger, "Testing Nginx configuration");
-		return utils.execFile("/usr/sbin/nginx", ["-t", "-g", "error_log off;"]);
+		return utils.execFile(nginxCommand, [...nginxArgs, "-t", "-g", "error_log off;"]);
 	},
 
 	/**
@@ -139,7 +145,7 @@ const internalNginx = {
 	reload: () => {
 		return internalNginx.test().then(() => {
 			logger.info("Reloading Nginx");
-			return utils.execFile("/usr/sbin/nginx", ["-s", "reload"]);
+			return utils.execFile(nginxCommand, [...nginxArgs, "-s", "reload"]);
 		});
 	},
 
@@ -150,9 +156,9 @@ const internalNginx = {
 	 */
 	getConfigName: (host_type, host_id) => {
 		if (host_type === "default") {
-			return "/data/nginx/default_host/site.conf";
+			return localPath("/data/nginx/default_host/site.conf");
 		}
-		return `/data/nginx/${internalNginx.getFileFriendlyHostType(host_type)}/${host_id}.conf`;
+		return localPath(`/data/nginx/${internalNginx.getFileFriendlyHostType(host_type)}/${host_id}.conf`);
 	},
 
 	/**
@@ -414,7 +420,7 @@ const internalNginx = {
 
 		return new Promise((resolve, reject) => {
 			let template = null;
-			const filename = `/data/nginx/temp/letsencrypt_${certificate.id}.conf`;
+			const filename = localPath(`/data/nginx/temp/letsencrypt_${certificate.id}.conf`);
 
 			try {
 				template = fs.readFileSync(`${__dirname}/../templates/letsencrypt-request.conf`, { encoding: "utf8" });
@@ -472,7 +478,7 @@ const internalNginx = {
 	 * @returns {Promise}
 	 */
 	deleteLetsEncryptRequestConfig: (certificate) => {
-		const config_file = `/data/nginx/temp/letsencrypt_${certificate.id}.conf`;
+		const config_file = localPath(`/data/nginx/temp/letsencrypt_${certificate.id}.conf`);
 		return new Promise((resolve /*, reject*/) => {
 			internalNginx.deleteFile(config_file);
 			resolve();

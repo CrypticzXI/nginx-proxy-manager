@@ -1,0 +1,2 @@
+# Intentionally empty: the app doesn't need any OpenSSL configuration. See SetEnvironment in
+# src/Service.cs for why the file has to exist.

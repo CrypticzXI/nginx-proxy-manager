@@ -4,6 +4,7 @@ import _ from "lodash";
 import errs from "../lib/error.js";
 import { isValid, unsafeValueError } from "../lib/nginx-values.js";
 import { isMysql, isPostgres } from "../lib/config.js";
+import { localPath } from "../lib/paths.js";
 import utils from "../lib/utils.js";
 import db from "../db.js";
 import { access as logger } from "../logger.js";
@@ -469,7 +470,7 @@ const internalAccessList = {
 	 * @returns {String}
 	 */
 	getFilename: (list) => {
-		return `/data/access/${list.id}`;
+		return localPath(`/data/access/${list.id}`);
 	},
 
 	/**

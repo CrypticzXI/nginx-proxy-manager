@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import errs from "../lib/error.js";
+import { localPath } from "../lib/paths.js";
 import settingModel from "../models/setting.js";
 import internalNginx from "./nginx.js";
 
@@ -35,7 +36,9 @@ const internalSetting = {
 				if (row.id === "default-site") {
 					// write the html if we need to
 					if (row.value === "html") {
-						fs.writeFileSync("/data/nginx/default_www/index.html", row.meta.html, { encoding: "utf8" });
+						fs.writeFileSync(localPath("/data/nginx/default_www/index.html"), row.meta.html, {
+							encoding: "utf8",
+						});
 					}
 
 					// Configure nginx

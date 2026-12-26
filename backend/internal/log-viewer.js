@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import errs from "../lib/error.js";
+import { localPath } from "../lib/paths.js";
 import internalDeadHost from "./dead-host.js";
 import internalProxyHost from "./proxy-host.js";
 import internalRedirectionHost from "./redirection-host.js";
 import internalStream from "./stream.js";
 
-const SYSTEM_LOG_FILE = "/data/logs/backend.log";
-const LETSENCRYPT_LOG_FILE = "/data/logs/letsencrypt.log";
+const SYSTEM_LOG_FILE = localPath("/data/logs/backend.log");
+const LETSENCRYPT_LOG_FILE = localPath("/data/logs/letsencrypt.log");
 
 // Matches the access_log/error_log paths written by the nginx templates
 // (see backend/templates/{proxy_host,redirection_host,dead_host,stream}.conf).
@@ -79,7 +80,7 @@ const readLastLines = async (filePath, maxLines) => {
 		}
 
 		const text = Buffer.concat(chunks).toString("utf8");
-		const allLines = text.split("\n");
+		const allLines = text.split(/\r?\n/);
 
 		if (!startsOnLineBoundary && allLines.length > 0) {
 			allLines.shift();
@@ -120,7 +121,7 @@ const resolveFilePath = (data) => {
 			if (!prefix || !data.host_id || !["access", "error"].includes(data.channel)) {
 				throw new errs.ValidationError("Invalid host log source");
 			}
-			return `/data/logs/${prefix}-${data.host_id}_${data.channel}.log`;
+			return localPath(`/data/logs/${prefix}-${data.host_id}_${data.channel}.log`);
 		}
 		default:
 			throw new errs.ItemNotFoundError(data.type);

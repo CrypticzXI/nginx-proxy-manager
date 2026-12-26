@@ -8,6 +8,10 @@ import { migrateUp } from "./migrate.js";
 import { getCompiledSchema } from "./schema/index.js";
 import setup from "./setup.js";
 
+// Only the bundled nginx talks to the backend. Docker keeps it private by not publishing the
+// port; an install without Docker sets BACKEND_HOST to the loopback address instead.
+const BACKEND_HOST = process.env.BACKEND_HOST || undefined;
+const BACKEND_PORT = Number.parseInt(process.env.BACKEND_PORT, 10) || 3000;
 const IP_RANGES_FETCH_ENABLED = process.env.IP_RANGES_FETCH_ENABLED !== "false";
 
 async function appStart() {
@@ -30,8 +34,8 @@ async function appStart() {
 				internalIpRanges.initTimer();
 			}
 
-			const server = app.listen(3000, () => {
-				logger.info(`Backend PID ${process.pid} listening on port 3000 ...`);
+			const server = app.listen(BACKEND_PORT, BACKEND_HOST, () => {
+				logger.info(`Backend PID ${process.pid} listening on port ${BACKEND_PORT} ...`);
 
 				process.on("SIGTERM", () => {
 					logger.info(`PID ${process.pid} received SIGTERM`);
